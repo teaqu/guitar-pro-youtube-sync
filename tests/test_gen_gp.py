@@ -1459,6 +1459,31 @@ class TestLetRing:
         assert '2' not in lr_frets
 
 
+class TestTremoloBar:
+    """Tests for tremolo bar handling (Songsterr tremoloBar -> GP Whammy)."""
+
+    def _build_gpif(self, beat):
+        track = {
+            "name": "Guitar", "instrument": "Distortion Guitar",
+            "strings": 6, "tuning": [64, 59, 55, 50, 45, 40],
+            "measures": [{"voices": [{"beats": [beat]}]}],
+        }
+        return GPIFBuilder([track], {"artist": "Test", "title": "Test"}).build()
+
+    def test_points_produce_whammy(self):
+        gpif_xml = self._build_gpif({
+            "type": 2, "notes": [{"fret": 0, "string": 2}],
+            "tremoloBar": {"points": [{"position": 0, "tone": 0}, {"position": 60, "tone": -100}]},
+        })
+        assert "<Whammy " in gpif_xml
+
+    def test_boolean_is_ignored(self):
+        gpif_xml = self._build_gpif(
+            {"type": 2, "tremoloBar": True, "notes": [{"fret": 0, "string": 2}]})
+        assert "<Whammy " not in gpif_xml
+        assert len(ET.fromstring(gpif_xml).find("Notes")) == 1
+
+
 class TestChordNames:
     """Tests for chord name handling (Songsterr chord -> GP DiagramCollection + Beat Chord)."""
 

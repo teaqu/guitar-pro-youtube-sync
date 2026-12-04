@@ -843,8 +843,8 @@ class GPIFBuilder:
         if pick_stroke:
             beat_obj["pick_stroke"] = "Down" if pick_stroke == "down" else "Up"
 
-        if "tremoloBar" in beat_data:
-            tb = beat_data["tremoloBar"]
+        tb = beat_data.get("tremoloBar")
+        if isinstance(tb, dict):
             points = tb.get("points", [])
             if len(points) >= 2:
                 origin, dest = points[0], points[-1]
