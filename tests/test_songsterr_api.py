@@ -58,3 +58,17 @@ def test_long_wait_or_other_error_stops_immediately(get, sleep, status, message)
         sync.fetch_song_meta(1)
     sleep.assert_not_called()
     assert get.call_count == 1
+
+
+@pytest.mark.parametrize("status, body", [
+    (429, b'{"error":"challenge_required"}'),
+    (403, b'{"code":"ERR_ACCESS_POLICY"}'),
+])
+def test_access_denial_does_not_retry(status, body):
+    denied = response(status)
+    denied._content = body
+    with patch("utils.requests.get", return_value=denied) as get, patch("utils.time.sleep") as sleep:
+        with pytest.raises(requests.HTTPError, match="declined automated access"):
+            sync.fetch_song_meta(1)
+        sleep.assert_not_called()
+        assert get.call_count == 1

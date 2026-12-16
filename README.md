@@ -33,6 +33,12 @@ Download the file for your platform and extract it if it is a ZIP. Follow the wa
 
 Pressing **Enter** accepts the default shown in brackets.
 
+### Sync saved files offline
+
+If Songsterr asks for browser verification or declines access, automatic song lookup cannot continue. The app retries temporary rate limits only.
+
+Type `local` at the song prompt. Enter the path to a Guitar Pro 7 or 8 file, then the timing JSON saved by an earlier `sync.py --raw` run. You can also use a JSON object with a `points` array of increasing measure times in seconds, such as `{"points":[1,3,5]}`. Supply the matching untrimmed audio file. The app trims the audio to the first timestamp and saves a new `_synced.gp` next to the original. This mode makes no network requests.
+
 ### Example: Enter Sandman
 
 For a new tab with the full mix, enter these answers:

@@ -37,6 +37,23 @@ def songsterr_api_json(url: str) -> dict | list:
     """Retry transient rate limits without waiting indefinitely in the CLI."""
     for attempt in range(3):
         response = requests.get(url, headers=SONGSTERR_HEADERS, timeout=30)
+        if response.status_code in (403, 429):
+            try:
+                body = response.json()
+            except ValueError:
+                body = None
+            if response.headers.get("X-Gate") == "challenge" or (
+                isinstance(body, dict) and (
+                    body.get("error") == "challenge_required"
+                    or body.get("code") == "ERR_ACCESS_POLICY"
+                )
+            ):
+                raise requests.HTTPError(
+                    f"Songsterr declined automated access (HTTP {response.status_code}). "
+                    "Open the song on Songsterr or use local mode in the interactive app "
+                    "with a GP file and saved timing JSON.",
+                    response=response,
+                )
         if response.status_code != 429:
             response.raise_for_status()
             return response.json()

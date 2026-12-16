@@ -14,15 +14,18 @@ Usage:
 import argparse
 import hashlib
 import json
+import math
 import re
 import subprocess
 import sys
+import tempfile
 import uuid
 import zipfile
 from pathlib import Path
 from urllib.parse import quote
 from xml.etree import ElementTree as ET
 
+import requests
 import yt_dlp
 
 import gen_gp
@@ -611,6 +614,30 @@ def sync_gp_file(gp_file: Path, points: list[float], output_path: Path, mp3_path
     return bpms
 
 
+def sync_local(gp: Path, timing: Path, audio: Path) -> Path:
+    """Replay saved --raw timing data without network access."""
+    if not zipfile.is_zipfile(gp):
+        raise ValueError("Select a Guitar Pro 7 or 8 .gp file.")
+    data = json.loads(timing.read_text(encoding="utf-8"))
+    points = data.get("points") if isinstance(data, dict) else None
+    if not isinstance(points, list) or len(points) < 2 or not all(
+        type(t) in (int, float) and math.isfinite(t) and t >= 0 for t in points
+    ) or any(a >= b for a, b in zip(points, points[1:])):
+        raise ValueError("Expected at least two increasing, non-negative times in points.")
+    output = gp.with_name(f"{gp.stem}_synced.gp")
+    if output.exists():
+        raise FileExistsError(f"Move the existing output before syncing: {output}")
+    with tempfile.TemporaryDirectory() as folder:
+        if not audio.is_file():
+            raise FileNotFoundError(audio)
+        mp3 = Path(folder) / "trimmed.mp3"
+        subprocess.run([_ffmpeg_bin(), "-v", "error", "-ss", str(points[0]),
+                        "-i", str(audio.resolve()), "-vn", "-q:a", "0", str(mp3)], check=True)
+        bpms = sync_gp_file(gp, points, output, mp3_path=mp3)
+    print_summary(bpms, points)
+    return output
+
+
 def print_summary(bpms: list[float], points: list[float]) -> None:
     """Print a summary of the sync results."""
     print("\n=== Sync Summary ===")
@@ -769,4 +796,7 @@ Examples:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except requests.RequestException as exc:
+        sys.exit(f"Songsterr request failed: {exc}")

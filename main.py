@@ -17,6 +17,7 @@ from sync import (
     select_video_entry,
     download_youtube_audio,
     sync_gp_file,
+    sync_local,
     print_summary,
 )
 from utils import load_config, save_config
@@ -237,9 +238,20 @@ def process_song(config: dict) -> None:
     """Process a single song (generate GP + optional audio sync)."""
     # Get song input
     while True:
-        user_input = input("\nEnter Songsterr URL or song ID (or 'q' to quit): ").strip()
+        user_input = input("\nEnter Songsterr URL or song ID, 'local' for saved files or 'q' to quit: ").strip()
         if user_input.lower() in ("q", "quit", "exit"):
             raise SystemExit(0)
+        if user_input.lower() == "local":
+            gp = input("GP file: ").strip().strip("'\"")
+            timing = input("Timing JSON file: ").strip().strip("'\"")
+            audio = input("Untrimmed audio file: ").strip().strip("'\"")
+            try:
+                output = sync_local(Path(gp).expanduser(), Path(timing).expanduser(),
+                                    Path(audio).expanduser())
+                print(f"Done! File saved to: {output}")
+            except (ValueError, OSError) as exc:
+                print(f"Local sync failed: {exc}")
+            return
         if not user_input:
             continue
         try:

@@ -259,3 +259,31 @@ class TestPromptExistingGpFile:
         monkeypatch.setattr("builtins.input", lambda _: next(inputs))
         result = prompt_existing_gp_file()
         assert result == gp_file.resolve()
+
+
+def test_local_sync_without_network(tmp_path, monkeypatch):
+    import zipfile
+    import main
+    from utils import resource_path
+
+    gp = tmp_path / "example.gp"
+    gp.write_bytes(resource_path("assets/blank.gp").read_bytes())
+    timing = tmp_path / "timing.json"
+    timing.write_text('{"points":[1,3]}')
+    audio = tmp_path / "test.wav"
+    audio.write_bytes(b"test")
+    def convert(command, check):
+        assert command[command.index("-ss") + 1] == "1"
+        Path(command[-1]).write_bytes(b"test audio")
+    monkeypatch.setattr("sync.subprocess.run", convert)
+    answers = iter(["local", str(gp), str(timing), str(audio)])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    monkeypatch.setattr(main, "fetch_song_meta", lambda _: pytest.fail("Network lookup"))
+    main.process_song({})
+    with zipfile.ZipFile(tmp_path / "example_synced.gp") as archive:
+        assert b"SyncPoint" in archive.read("Content/score.gpif")
+    with pytest.raises(FileExistsError):
+        main.sync_local(gp, timing, audio)
+    timing.write_text('{"points":[1,1]}')
+    with pytest.raises(ValueError, match="increasing"):
+        main.sync_local(gp, timing, audio)
