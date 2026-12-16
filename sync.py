@@ -23,31 +23,20 @@ from pathlib import Path
 from urllib.parse import quote
 from xml.etree import ElementTree as ET
 
-import requests
 import yt_dlp
 
 import gen_gp
-from utils import SONGSTERR_HEADERS, get_ffmpeg_dir, get_js_runtimes
+from gen_gp import fetch_song_meta
+from utils import get_ffmpeg_dir, get_js_runtimes, songsterr_api_json
 
 
 def fetch_video_points(song_id: int, revision_id: int) -> list[dict]:
     """Fetch video points JSON from Songsterr API."""
     url = f"https://www.songsterr.com/api/video-points/{song_id}/{revision_id}/list"
     print(f"Fetching video points from: {url}")
-    resp = requests.get(url, headers=SONGSTERR_HEADERS, timeout=30)
-    resp.raise_for_status()
-    data = resp.json()
+    data = songsterr_api_json(url)
     print(f"  Found {len(data)} video entries")
     return data
-
-
-def fetch_song_meta(song_id: int) -> dict:
-    """Fetch song metadata from Songsterr API."""
-    url = f"https://www.songsterr.com/api/meta/{song_id}"
-    print(f"Fetching song metadata from: {url}")
-    resp = requests.get(url, headers=SONGSTERR_HEADERS, timeout=30)
-    resp.raise_for_status()
-    return resp.json()
 
 
 def get_video_options(entries: list[dict], tracks_meta: list[dict] | None = None) -> dict:
@@ -731,7 +720,7 @@ Examples:
     else:
         # Auto-generate GP file from Songsterr data
         print("\n  Generating GP file from Songsterr...")
-        gp_meta, tracks = gen_gp.fetch_all_tracks(song_id)
+        gp_meta, tracks = gen_gp.fetch_all_tracks(song_id, meta=meta)
         safe = "".join(c if c.isalnum() or c in " -_" else "" for c in
                        f"{meta['artist']} - {meta['title']}").strip()
         gp_file = Path(f"{safe or 'output'}.gp").resolve()

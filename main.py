@@ -275,7 +275,7 @@ def process_song(config: dict) -> None:
         configure_logging()
         import tempfile
         try:
-            gp_meta, tracks = gen_gp.fetch_all_tracks(song_id)
+            gp_meta, tracks = gen_gp.fetch_all_tracks(song_id, meta=meta)
             entries = fetch_video_points(song_id, meta["revisionId"])
             entry = prompt_video_type(entries, meta.get("tracks", []))
             points = entry["points"]
@@ -314,7 +314,7 @@ def process_song(config: dict) -> None:
         # Step 1: Generate GP file
         print(f"\n[1/{total_steps}] Generating Guitar Pro file...")
         try:
-            gp_meta, tracks = gen_gp.fetch_all_tracks(song_id)
+            gp_meta, tracks = gen_gp.fetch_all_tracks(song_id, meta=meta)
             gp_file = Path(f"{safe_name or 'output'}.gp").resolve()
             gen_gp.generate_gp(tracks, gp_file, gp_meta)
         except Exception as e:

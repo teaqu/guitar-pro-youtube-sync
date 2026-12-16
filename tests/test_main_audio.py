@@ -81,9 +81,9 @@ def test_process_song_reports_timing_only_file_after_explicit_audio_skip(monkeyp
     inputs = iter(["19", "1", "1", "y", str(len(main.BROWSERS) + 1)])
     monkeypatch.setattr("builtins.input", lambda _prompt: next(inputs))
     monkeypatch.setattr(main, "fetch_song_meta", Mock(return_value={
-        "artist": "Artist", "title": "Song", "revisionId": 1, "tracks": [],
+        "artist": "Artist", "title": "Song", "revisionId": 1, "image": "hash", "tracks": [],
     }))
-    monkeypatch.setattr(main.gen_gp, "fetch_all_tracks", Mock(return_value=({}, [])))
+    monkeypatch.setattr(main.gen_gp, "fetch_song_meta", Mock(side_effect=AssertionError("Duplicate lookup")))
     monkeypatch.setattr(main.gen_gp, "generate_gp", Mock(side_effect=lambda _tracks, path, _meta: path.write_bytes(b"gp")))
     monkeypatch.setattr(main, "fetch_video_points", Mock(return_value=[]))
     monkeypatch.setattr(main, "prompt_video_type", Mock(return_value={"videoId": "video", "points": [0.0, 1.0]}))
@@ -96,6 +96,8 @@ def test_process_song_reports_timing_only_file_after_explicit_audio_skip(monkeyp
     main.process_song({})
 
     output = capsys.readouterr().out
+    main.fetch_song_meta.assert_called_once_with(19)
+    main.gen_gp.fetch_song_meta.assert_not_called()
     assert "Skipping audio." in output
     assert "Audio was not downloaded; the synced file contains tab timing only." in output
     assert f"Done! File saved to: {synced_file}" in output

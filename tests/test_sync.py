@@ -599,7 +599,7 @@ class TestSongsterrRequestHeaders:
         return resp
 
     def test_fetch_song_meta_sends_browser_headers(self):
-        with patch("sync.requests.get", return_value=self._response({"songId": 1})) as mock_get:
+        with patch("utils.requests.get", return_value=self._response({"songId": 1})) as mock_get:
             fetch_song_meta(1)
 
         headers = mock_get.call_args.kwargs["headers"]
@@ -609,7 +609,7 @@ class TestSongsterrRequestHeaders:
         assert headers["Accept-Language"] == "en-US,en;q=0.9"
 
     def test_fetch_video_points_sends_browser_headers(self):
-        with patch("sync.requests.get", return_value=self._response([])) as mock_get:
+        with patch("utils.requests.get", return_value=self._response([])) as mock_get:
             fetch_video_points(1, 2)
 
         headers = mock_get.call_args.kwargs["headers"]

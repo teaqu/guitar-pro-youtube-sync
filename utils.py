@@ -2,7 +2,12 @@
 
 import json
 import sys
+import time
+from email.utils import parsedate_to_datetime
+from math import ceil
 from pathlib import Path
+
+import requests
 
 # Songsterr's nginx front end rejects requests that use Python's default
 # ``python-requests`` User-Agent with HTTP 403. Sending the headers a normal
@@ -16,6 +21,35 @@ SONGSTERR_HEADERS = {
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "en-US,en;q=0.9",
 }
+
+
+def _retry_delay(value: str, fallback: int) -> int:
+    """Retry-After can be seconds or an HTTP date."""
+    try:
+        if value.strip().isdecimal():
+            return int(value)
+        return max(0, ceil(parsedate_to_datetime(value).timestamp() - time.time()))
+    except (ValueError, OverflowError, OSError):
+        return fallback
+
+
+def songsterr_api_json(url: str) -> dict | list:
+    """Retry transient rate limits without waiting indefinitely in the CLI."""
+    for attempt in range(3):
+        response = requests.get(url, headers=SONGSTERR_HEADERS, timeout=30)
+        if response.status_code != 429:
+            response.raise_for_status()
+            return response.json()
+
+        delay = _retry_delay(response.headers.get("Retry-After", ""), 2 ** (attempt + 1))
+        if attempt == 2 or delay > 30:
+            raise requests.HTTPError(
+                f"Songsterr rate limit reached (HTTP 429) for {url}. "
+                f"Please try again in at least {delay} seconds.",
+                response=response,
+            )
+        print(f"  Songsterr rate limit reached (HTTP 429). Retrying in {delay} seconds...")
+        time.sleep(delay)
 
 
 def resource_path(relative_path: str) -> Path:
