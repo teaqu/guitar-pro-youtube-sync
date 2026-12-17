@@ -27,7 +27,7 @@ import requests
 import yt_dlp
 
 import gen_gp
-from utils import SONGSTERR_HEADERS, get_ffmpeg_dir, get_js_runtimes
+from utils import SONGSTERR_HEADERS, get_ffmpeg_dir, get_js_runtimes, raise_for_songsterr
 
 
 def fetch_video_points(song_id: int, revision_id: int) -> list[dict]:
@@ -35,7 +35,7 @@ def fetch_video_points(song_id: int, revision_id: int) -> list[dict]:
     url = f"https://www.songsterr.com/api/video-points/{song_id}/{revision_id}/list"
     print(f"Fetching video points from: {url}")
     resp = requests.get(url, headers=SONGSTERR_HEADERS, timeout=30)
-    resp.raise_for_status()
+    raise_for_songsterr(resp)
     data = resp.json()
     print(f"  Found {len(data)} video entries")
     return data
@@ -46,7 +46,7 @@ def fetch_song_meta(song_id: int) -> dict:
     url = f"https://www.songsterr.com/api/meta/{song_id}"
     print(f"Fetching song metadata from: {url}")
     resp = requests.get(url, headers=SONGSTERR_HEADERS, timeout=30)
-    resp.raise_for_status()
+    raise_for_songsterr(resp)
     return resp.json()
 
 

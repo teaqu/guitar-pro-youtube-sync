@@ -4,18 +4,7 @@ import json
 import sys
 from pathlib import Path
 
-# Songsterr's nginx front end rejects requests that use Python's default
-# ``python-requests`` User-Agent with HTTP 403. Sending the headers a normal
-# browser sends keeps the public API reachable.
-SONGSTERR_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/130.0.0.0 Safari/537.36"
-    ),
-    "Accept": "application/json, text/plain, */*",
-    "Accept-Language": "en-US,en;q=0.9",
-}
+import requests
 
 
 def resource_path(relative_path: str) -> Path:
@@ -23,6 +12,44 @@ def resource_path(relative_path: str) -> Path:
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         return Path(sys._MEIPASS) / relative_path
     return Path(__file__).parent / relative_path
+
+
+# Songsterr rejects Python's default ``python-requests`` User-Agent with HTTP 403.
+# A spoofed browser User-Agent is also rejected: it returns HTTP 429 with
+# ``X-Gate: challenge`` (a reCAPTCHA "Quick check") even when the same URL works
+# in a real browser. A plain client identifier is accepted.
+SONGSTERR_HEADERS = {
+    "User-Agent": "HTTP-Client/1.0",
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+
+def _is_gate_challenge(resp) -> bool:
+    """True when Songsterr answered with its human-check gate, not a rate limit."""
+    headers = getattr(resp, "headers", None)
+    gate = headers.get("X-Gate") if headers is not None else None
+    if isinstance(gate, str) and gate.lower() == "challenge":
+        return True
+    try:
+        body = resp.text or ""
+    except Exception:
+        return False
+    return isinstance(body, str) and "challenge_required" in body[:1000]
+
+
+def raise_for_songsterr(resp) -> None:
+    """Raise for HTTP errors, explaining Songsterr's human-check gate."""
+    status = getattr(resp, "status_code", None)
+    if isinstance(status, int) and status == 429 and _is_gate_challenge(resp):
+        url = getattr(resp, "url", "") or "the Songsterr API"
+        raise requests.HTTPError(
+            "429 Client Error: Songsterr asked for a human check before returning "
+            f"data from {url}. Open the song on https://www.songsterr.com, complete "
+            "the Quick check if it appears, and try again.",
+            response=resp,
+        )
+    resp.raise_for_status()
 
 
 def get_ffmpeg_dir() -> str:

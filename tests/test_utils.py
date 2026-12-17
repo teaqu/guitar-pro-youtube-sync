@@ -8,7 +8,50 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from utils import resource_path, get_ffmpeg_dir, get_js_runtimes, load_config, save_config
+import pytest
+import requests
+
+from utils import (
+    resource_path,
+    get_ffmpeg_dir,
+    get_js_runtimes,
+    load_config,
+    save_config,
+    SONGSTERR_HEADERS,
+    raise_for_songsterr,
+)
+
+
+class TestSongsterrHeaders:
+    """Songsterr's gate returns 429 for spoofed browser User-Agents."""
+
+    def test_user_agent_is_a_generic_client(self):
+        user_agent = SONGSTERR_HEADERS["User-Agent"]
+        assert user_agent == "HTTP-Client/1.0"
+        assert "Mozilla" not in user_agent
+        assert "python-requests" not in user_agent.lower()
+
+    def test_gate_challenge_explains_the_human_check(self):
+        resp = requests.Response()
+        resp.status_code = 429
+        resp.url = "https://www.songsterr.com/api/meta/1"
+        resp.headers["X-Gate"] = "challenge"
+        resp._content = b'{"error":"challenge_required"}'
+
+        with pytest.raises(requests.HTTPError, match="human check") as exc:
+            raise_for_songsterr(resp)
+
+        assert "Quick check" in str(exc.value)
+        assert exc.value.response is resp
+
+    def test_other_http_errors_still_raise(self):
+        resp = requests.Response()
+        resp.status_code = 500
+        resp.url = "https://www.songsterr.com/api/meta/1"
+        resp._content = b"nope"
+
+        with pytest.raises(requests.HTTPError):
+            raise_for_songsterr(resp)
 
 
 class TestResourcePath:

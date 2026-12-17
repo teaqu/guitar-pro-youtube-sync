@@ -20,7 +20,7 @@ from pathlib import Path
 
 import requests
 
-from utils import SONGSTERR_HEADERS, resource_path
+from utils import SONGSTERR_HEADERS, raise_for_songsterr, resource_path
 
 DURATION_MAP = {
     1: "Whole", 2: "Half", 4: "Quarter", 8: "Eighth",
@@ -259,7 +259,7 @@ def _discover_cdn_config() -> tuple[str, list[str], list[str]]:
             raise ValueError("Could not locate appClient URL in page body")
         app_url = app_match.group(1)
     else:
-        page.raise_for_status()
+        raise_for_songsterr(page)
 
     # appClient imports vendor chunk as a relative path: "./vendor-HASH.js"
     app_js = requests.get(app_url, headers=SONGSTERR_HEADERS, timeout=30).text
@@ -550,7 +550,7 @@ def fetch_song_meta(song_id: int) -> dict:
     url = f"https://www.songsterr.com/api/meta/{song_id}"
     print(f"Fetching song metadata: {url}")
     resp = requests.get(url, headers=SONGSTERR_HEADERS, timeout=30)
-    resp.raise_for_status()
+    raise_for_songsterr(resp)
     return resp.json()
 
 
@@ -563,7 +563,7 @@ def fetch_track_json(song_id: int, revision_id: int, image_hash: str | None, par
         if resp.status_code == 403:
             last_exc = requests.HTTPError(f"403 from {url}")
             continue
-        resp.raise_for_status()
+        raise_for_songsterr(resp)
         return resp.json()
     # All hardcoded CDNs failed — scrape vendor bundle for current config and retry once
     print("  All cached CDNs returned 403, scraping Songsterr vendor bundle...")
@@ -574,7 +574,7 @@ def fetch_track_json(song_id: int, revision_id: int, image_hash: str | None, par
         if resp.status_code == 403:
             last_exc = requests.HTTPError(f"403 from {url}")
             continue
-        resp.raise_for_status()
+        raise_for_songsterr(resp)
         return resp.json()
     raise last_exc
 
