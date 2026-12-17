@@ -1,3 +1,3 @@
-## v1.2.3
+## v1.2.4
 
-- Fixed a Guitar Pro export crash when Songsterr marks a beat with `tremoloBar: true`. The note is preserved, and beats with tremolo curve points still export their whammy effect.
+- Fixed Songsterr HTTP 429 errors when fetching song data. Requests now use a generic client identifier instead of a spoofed Chrome User-Agent, which Songsterr's gate was rejecting.
