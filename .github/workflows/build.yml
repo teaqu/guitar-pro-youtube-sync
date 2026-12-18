@@ -99,15 +99,16 @@ jobs:
         if: runner.os == 'Linux'
         run: bash scripts/setup_ffmpeg_linux.sh
 
-      - name: Set up FFmpeg (Windows)
-        if: runner.os == 'Windows'
+      # Homebrew builds FFmpeg from source on Intel Macs, exceeding the job timeout.
+      - name: Set up prebuilt FFmpeg (Windows and Intel macOS)
+        if: runner.os == 'Windows' || matrix.os == 'macos-15-intel'
         uses: FedericoCarboni/setup-ffmpeg@v3
         with:
           ffmpeg-version: release
           github-token: ${{ github.token }}
 
-      - name: Set up FFmpeg (macOS)
-        if: runner.os == 'macOS'
+      - name: Set up FFmpeg (Apple silicon)
+        if: runner.os == 'macOS' && matrix.os != 'macos-15-intel'
         run: brew install ffmpeg
 
       - name: Copy FFmpeg binaries (Unix)
