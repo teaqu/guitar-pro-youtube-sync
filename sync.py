@@ -30,13 +30,33 @@ import gen_gp
 from utils import SONGSTERR_HEADERS, get_ffmpeg_dir, get_js_runtimes, raise_for_songsterr
 
 
-def fetch_video_points(song_id: int, revision_id: int) -> list[dict]:
-    """Fetch video points JSON from Songsterr API."""
+def fetch_video_points(song_id: int, revision_id: int, meta: dict | None = None) -> list[dict]:
+    """Use the timing token issued with this revision's song metadata."""
     url = f"https://www.songsterr.com/api/video-points/{song_id}/{revision_id}/list"
     print(f"Fetching video points from: {url}")
-    resp = requests.get(url, headers=SONGSTERR_HEADERS, timeout=30)
+    for attempt in range(2):
+        if meta is None:
+            meta = fetch_song_meta(song_id)
+        if meta.get("songId") != song_id or meta.get("revisionId") != revision_id:
+            raise ValueError("Song metadata does not match the requested revision. Reload the song.")
+
+        headers = SONGSTERR_HEADERS.copy()
+        token = meta.get("dataToken")
+        if token:
+            headers["X-Sr-Token"] = token
+        resp = requests.get(url, headers=headers, timeout=30, allow_redirects=False)
+        if not token or resp.headers.get("X-Sr-Dt") != "expired":
+            break
+        if attempt:
+            raise ValueError("Songsterr video timing token expired again. Reload the song.")
+        meta = None
+
     raise_for_songsterr(resp)
+    if resp.is_redirect:
+        raise ValueError("Songsterr redirected the video timing request.")
     data = resp.json()
+    if not isinstance(data, list) or not data:
+        raise ValueError(f"No video timing data for song {song_id}, revision {revision_id}.")
     print(f"  Found {len(data)} video entries")
     return data
 
@@ -710,7 +730,10 @@ Examples:
 
     # Step 2: Fetch video points
     print("\n[2/5] Fetching video points...")
-    entries = fetch_video_points(song_id, revision_id)
+    try:
+        entries = fetch_video_points(song_id, revision_id, meta)
+    except (ValueError, requests.RequestException) as exc:
+        sys.exit(f"Error fetching video timing: {exc}")
 
     if args.list_videos:
         list_video_entries(entries)
@@ -731,7 +754,7 @@ Examples:
     else:
         # Auto-generate GP file from Songsterr data
         print("\n  Generating GP file from Songsterr...")
-        gp_meta, tracks = gen_gp.fetch_all_tracks(song_id)
+        gp_meta, tracks = gen_gp.fetch_all_tracks(song_id, meta=meta)
         safe = "".join(c if c.isalnum() or c in " -_" else "" for c in
                        f"{meta['artist']} - {meta['title']}").strip()
         gp_file = Path(f"{safe or 'output'}.gp").resolve()

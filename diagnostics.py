@@ -91,7 +91,7 @@ def run_self_test(live: bool = False):
         if live:
             meta, tracks = gen_gp.fetch_all_tracks(23152)
             gen_gp.generate_gp(tracks, gp, meta)
-            entry = select_video_entry(fetch_video_points(23152, meta["revisionId"]))
+            entry = select_video_entry(fetch_video_points(23152, meta["revisionId"], meta))
             points = entry["points"]
             download_youtube_audio(entry["videoId"], audio, trim_start=points[0])
         else:

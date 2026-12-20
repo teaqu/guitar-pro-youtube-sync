@@ -579,9 +579,10 @@ def fetch_track_json(song_id: int, revision_id: int, image_hash: str | None, par
     raise last_exc
 
 
-def fetch_all_tracks(song_id: int) -> tuple[dict, list[dict]]:
+def fetch_all_tracks(song_id: int, meta: dict | None = None) -> tuple[dict, list[dict]]:
     """Fetch song meta and all track JSONs. Returns (meta, [track_data, ...])."""
-    meta = fetch_song_meta(song_id)
+    if meta is None:
+        meta = fetch_song_meta(song_id)
     revision_id = meta["revisionId"]
     image_hash = meta["image"]
     tracks_meta = meta.get("tracks", [])

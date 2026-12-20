@@ -595,6 +595,7 @@ class TestSongsterrRequestHeaders:
 
     def _response(self, payload):
         resp = MagicMock()
+        resp.is_redirect = False
         resp.json.return_value = payload
         return resp
 
@@ -609,12 +610,50 @@ class TestSongsterrRequestHeaders:
         assert headers["Accept-Language"] == "en-US,en;q=0.9"
 
     def test_fetch_video_points_sends_generic_client_headers(self):
-        with patch("sync.requests.get", return_value=self._response([])) as mock_get:
-            fetch_video_points(1, 2)
+        with patch("sync.requests.get", return_value=self._response([{"points": [1, 2]}])) as mock_get:
+            fetch_video_points(1, 2, {"songId": 1, "revisionId": 2, "dataToken": "test-token"})
+        assert mock_get.call_args.kwargs["headers"]["X-Sr-Token"] == "test-token"
+        assert mock_get.call_args.kwargs["allow_redirects"] is False
 
         headers = mock_get.call_args.kwargs["headers"]
         assert headers["User-Agent"] == "HTTP-Client/1.0"
         assert "python-requests" not in headers["User-Agent"].lower()
+
+    @pytest.mark.parametrize("payload", [None, [], {"error": "unavailable"}])
+    def test_missing_timing_is_reported(self, payload):
+        meta = {"songId": 1, "revisionId": 2}
+        with patch("sync.requests.get", return_value=self._response(payload)) as get:
+            with pytest.raises(ValueError, match="No video timing data"):
+                fetch_video_points(1, 2, meta)
+        assert "X-Sr-Token" not in get.call_args.kwargs["headers"]
+
+    def test_expired_token_refreshed_once_for_same_revision(self):
+        from utils import SONGSTERR_HEADERS
+
+        meta = {"songId": 1, "revisionId": 2, "dataToken": "old"}
+        expired = self._response(None)
+        expired.headers = {"X-Sr-Dt": "expired"}
+        fresh = self._response(dict(meta, dataToken="new"))
+        entries = [{"videoId": "test", "points": [0, 1]}]
+        with patch("sync.requests.get", side_effect=[expired, fresh, self._response(entries)]) as get:
+            assert fetch_video_points(1, 2, meta) == entries
+        assert [c.kwargs["headers"].get("X-Sr-Token") for c in get.call_args_list] == ["old", None, "new"]
+        assert "X-Sr-Token" not in SONGSTERR_HEADERS
+
+    def test_refresh_cannot_change_revision(self):
+        with patch("sync.requests.get", return_value=self._response({"songId": 1, "revisionId": 3})) as get:
+            with pytest.raises(ValueError, match="does not match"):
+                fetch_video_points(1, 2)
+        assert get.call_count == 1
+
+    def test_repeated_expiration_stops(self):
+        meta = {"songId": 1, "revisionId": 2, "dataToken": "old"}
+        expired = self._response(None)
+        expired.headers = {"X-Sr-Dt": "expired"}
+        with patch("sync.requests.get", side_effect=[expired, self._response(meta), expired]) as get:
+            with pytest.raises(ValueError, match="expired again"):
+                fetch_video_points(1, 2, meta)
+        assert get.call_count == 3
 
 
 class TestRaw:

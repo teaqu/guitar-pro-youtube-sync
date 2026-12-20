@@ -58,7 +58,7 @@ class TestSongsterrAPI:
         revision_id = meta["revisionId"]
 
         # Then fetch video points
-        entries = fetch_video_points(song_id, revision_id)
+        entries = fetch_video_points(song_id, revision_id, meta)
 
         assert len(entries) > 0
         assert isinstance(entries, list)
@@ -374,7 +374,7 @@ class TestEndToEnd:
         # Step 1: Fetch all data
         meta = fetch_song_meta(song_id)
         revision_id = meta["revisionId"]
-        entries = fetch_video_points(song_id, revision_id)
+        entries = fetch_video_points(song_id, revision_id, meta)
         track_meta, tracks = gen_gp.fetch_all_tracks(song_id)
 
         # Step 2: Generate GP file
@@ -427,7 +427,7 @@ class TestWithAudio:
         song_id = 23063
         meta = fetch_song_meta(song_id)
         revision_id = meta["revisionId"]
-        entries = fetch_video_points(song_id, revision_id)
+        entries = fetch_video_points(song_id, revision_id, meta)
 
         entry = entries[0]
         video_id = entry["videoId"]
