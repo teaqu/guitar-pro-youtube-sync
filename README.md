@@ -288,7 +288,7 @@ python scripts/check_executable.py dist/guitar-pro-sync-macos-arm64
 python main.py --live-test
 ```
 
-The live check runs weekly on Linux, Windows, and macOS, or manually through **Actions → Build Executables → Run workflow → live_tests**. It uses public song data and never reads browser cookies. Failed packaged or live checks retain logs as workflow artifacts. Live failures can reflect upstream changes or restrictions on the runner's network, so they are separate from the offline release checks.
+To run the live check on Linux, Windows, and macOS, select **Actions → Build Executables → Run workflow → live_tests**. It uses public song data and never reads browser cookies. Failed packaged or live checks retain logs as workflow artifacts. Live failures can reflect upstream changes or restrictions on the runner's network, so they are separate from the offline release checks.
 
 Browser regression tests simulate Safari permission denial and YouTube cookie errors while exercising the real prompts and retry flow. They cannot verify your personal browser login or grant macOS privacy permissions. Safari cookie access still requires permission from the user; the app explains how to grant it or lets you choose another browser.
 
