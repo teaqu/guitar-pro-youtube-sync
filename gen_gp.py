@@ -604,6 +604,78 @@ def fetch_all_tracks(song_id: int, meta: dict | None = None) -> tuple[dict, list
 # GPIF Builder (multi-track)
 # ---------------------------------------------------------------------------
 
+def _dense_grace_slide(measure: dict) -> bool:
+    """GP8 can print a grace slide over the preceding sixteenth on a crowded staff."""
+    for voice in measure.get("voices", []):
+        beats = voice.get("beats", [])
+        if len(beats) < 16:
+            continue
+        for previous, grace in zip(beats, beats[1:]):
+            if grace.get("graceNote") != "beforeBeat" or previous.get("type") != 16:
+                continue
+            positions = {(n.get("string"), n.get("fret")) for n in previous.get("notes", [])}
+            if any(n.get("slide") == "legato" and (n.get("string"), n.get("fret")) in positions
+                   for n in grace.get("notes", [])):
+                return True
+    return False
+
+
+def _systems_layout(measures: list[dict]) -> str:
+    # Preserve the template unless extra spacing is needed. GP8 expects a
+    # count per system, including the final incomplete line.
+    crowded = {i for i, measure in enumerate(measures) if _dense_grace_slide(measure)}
+    if not crowded:
+        return "2"
+    layout = []
+    start = 0
+    while start < len(measures):
+        size = 2 if crowded.intersection(range(start, start + 3)) else 3
+        layout.append(str(min(size, len(measures) - start)))
+        start += size
+    return " ".join(layout)
+
+
+def _vibrato_strength(value):
+    if value == "wide":
+        return "Wide"
+    if value == "slight" or value is True:
+        return "Slight"
+    return None
+
+
+def _beat_effects(beat):
+    """Return immutable GPIF fragments so deduplication includes every effect."""
+    props, elements = [], []
+    for key, name in (("slapping", "Slapped"), ("popping", "Popped")):
+        if beat.get(key):
+            props.append(f'<Property name="{name}"><Enable/></Property>')
+    strength = _vibrato_strength(beat.get("vibratoWithTremoloBar"))
+    if strength:
+        props.append(f'<Property name="VibratoWTremBar"><Strength>{strength}</Strength></Property>')
+    if beat.get("rasgueado") == "amiAnapaest":
+        props.append('<Property name="Rasgueado"><Rasgueado>ami_2</Rasgueado></Property>')
+    for key, tag, values in (("wahwah", "Wah", ("open", "closed")),
+                             ("golpe", "Golpe", ("finger", "thumb"))):
+        value = beat.get(key)
+        if value in values:
+            elements.append(f"<{tag}>{value.title()}</{tag}>")
+
+    for key in ("brushStroke", "arpeggio"):
+        stroke = beat.get(key)
+        if not isinstance(stroke, dict) or stroke.get("direction") not in ("up", "down"):
+            continue
+        direction = stroke["direction"].title()
+        if key == "brushStroke":
+            props.append(f'<Property name="Brush"><Direction>{direction}</Direction></Property>')
+        else:
+            elements.append(f"<Arpeggio>{direction}</Arpeggio>")
+        duration = stroke.get("duration")
+        if isinstance(duration, int) and duration > 0:
+            elements.append(f'<XProperties><XProperty id="687935489"><Int>{duration}</Int></XProperty></XProperties>')
+        break  # GPIF uses the same duration property for brushes and arpeggios.
+    return tuple(props), tuple(elements)
+
+
 class GPIFBuilder:
     """Builds a multi-track GPIF XML from a list of Songsterr track JSONs."""
 
@@ -664,7 +736,8 @@ class GPIFBuilder:
 
     # --- Note ---
 
-    def _process_note(self, note_data: dict, let_ring: bool = False) -> int | None:
+    def _process_note(self, note_data: dict, let_ring: bool = False,
+                      tapped: bool = False, palm_muted: bool = False) -> int | None:
         if note_data.get("rest"):
             return None
         nid = self._alloc("note")
@@ -682,16 +755,38 @@ class GPIFBuilder:
             midi_note = self._current_tuning[gp_string] + fret
             articulation = 0
 
+        trill = note_data.get("trill")
+        trill_midi = None
+        if not self._current_is_drums and isinstance(trill, dict):
+            auxiliary = trill.get("auxiliaryFret")
+            if isinstance(auxiliary, int):
+                trill_midi = self._current_tuning[gp_string] + auxiliary
+
+        harmonic = note_data.get("harmonic")
+        harmonic_fret = note_data.get("harmonicFret")
+        harmonic_type = {"natural": "Natural", "pinch": "Pinch"}.get(harmonic) if isinstance(harmonic, str) else None
+        slide_flags = SLIDE_MAP.get(note_data.get("slide"), 0)
+        if note_data.get("pickScrape") == "down":
+            slide_flags |= 64
+        elif note_data.get("pickScrape") == "up":
+            slide_flags |= 128
+
         obj = {
             "id": nid, "fret": fret, "gp_string": gp_string, "midi_note": midi_note,
             "articulation": articulation, "is_drums": self._current_is_drums,
             "tie_origin": False, "tie_destination": note_data.get("tie", False),
             "hopo_origin": False, "hopo_destination": note_data.get("hp", False),
-            "bend": note_data.get("bend"), "slide": note_data.get("slide"),
+            "bend": note_data.get("bend"), "slide_flags": slide_flags,
+            "tapped": tapped, "palm_muted": palm_muted, "trill": trill_midi,
+            "harmonic": harmonic_type,
+            "harmonic_fret": harmonic_fret if harmonic_type and isinstance(harmonic_fret, (float, int)) else None,
             "dead": note_data.get("dead", False),
             "ghost": note_data.get("ghost", False), "staccato": note_data.get("staccato", False),
             "accentuated": note_data.get("accentuated"),
-            "let_ring": let_ring, "vibrato": note_data.get("vibrato", False),
+            # GP8 imports LetRing over Muted, turning dead strings into pitched notes.
+            "let_ring": let_ring and not note_data.get("dead"),
+            "vibrato": _vibrato_strength(note_data.get("leftHandVibrato"))
+                       or _vibrato_strength(note_data.get("vibrato")),
         }
 
         if obj["tie_destination"] and gp_string in self._last_note_on_string:
@@ -756,10 +851,16 @@ class GPIFBuilder:
             props.append('  <Property name="HopoOrigin"><Enable/></Property>')
         if obj.get("hopo_destination"):
             props.append('  <Property name="HopoDestination"><Enable/></Property>')
-        if obj.get("slide"):
-            flags = SLIDE_MAP.get(obj["slide"], 0)
-            if flags:
-                props.append(f'  <Property name="Slide"><Flags>{flags}</Flags></Property>')
+        if obj.get("slide_flags"):
+            props.append(f'  <Property name="Slide"><Flags>{obj["slide_flags"]}</Flags></Property>')
+        if obj.get("tapped"):
+            props.append('  <Property name="Tapped"><Enable/></Property>')
+        if obj.get("palm_muted"):
+            props.append('  <Property name="PalmMuted"><Enable/></Property>')
+        if obj.get("harmonic"):
+            props.append(f'  <Property name="HarmonicType"><HType>{obj["harmonic"]}</HType></Property>')
+            if obj["harmonic_fret"] is not None:
+                props.append(f'  <Property name="HarmonicFret"><HFret>{obj["harmonic_fret"]}</HFret></Property>')
 
         lines.append('  <Properties>')
         lines.extend(props)
@@ -785,7 +886,9 @@ class GPIFBuilder:
             lines.append('  <LetRing/>')
 
         if obj.get("vibrato"):
-            lines.append('  <Vibrato>Slight</Vibrato>')
+            lines.append(f'  <Vibrato>{obj["vibrato"]}</Vibrato>')
+        if obj.get("trill") is not None:
+            lines.append(f'  <Trill>{obj["trill"]}</Trill>')
 
         lines.append('</Note>')
         return '\n'.join(lines)
@@ -802,7 +905,9 @@ class GPIFBuilder:
         let_ring = beat_data.get("letRing", False)
         if not is_rest:
             for note in beat_data.get("notes", []):
-                nid = self._process_note(note, let_ring=let_ring)
+                nid = self._process_note(
+                    note, let_ring=let_ring, tapped=bool(beat_data.get("tapping")),
+                    palm_muted=bool(beat_data.get("palmMute")))
                 if nid is not None:
                     note_ids.append(nid)
         if not note_ids:
@@ -813,7 +918,7 @@ class GPIFBuilder:
 
         beat_obj = {
             "id": bid, "rhythm_id": rhythm_id, "note_ids": note_ids,
-            "dynamic": dynamic,
+            "dynamic": dynamic, "effects": _beat_effects(beat_data),
         }
 
         if "gradualVelocity" in beat_data:
@@ -934,7 +1039,9 @@ class GPIFBuilder:
             obj["fret"], obj["gp_string"], obj["midi_note"], obj.get("articulation", 0),
             obj.get("tie_origin", False), obj.get("tie_destination", False),
             obj.get("hopo_origin", False), obj.get("hopo_destination", False),
-            bend_sig, obj.get("slide"), obj.get("ghost", False),
+            obj.get("tapped"), obj.get("palm_muted"), obj.get("trill"),
+            obj.get("harmonic"), obj.get("harmonic_fret"),
+            bend_sig, obj.get("slide_flags"), obj.get("ghost", False),
             obj.get("dead", False),
             obj.get("staccato", False), obj.get("accentuated"),
             obj.get("let_ring", False), obj.get("vibrato", False),
@@ -959,7 +1066,7 @@ class GPIFBuilder:
             obj["rhythm_id"], obj["dynamic"], canonical_notes,
             obj.get("hairpin"), obj.get("free_text"),
             obj.get("whammy"), lyrics_sig, obj.get("grace"),
-            obj.get("chord_id"),
+            obj.get("chord_id"), obj.get("pick_stroke"), obj.get("effects", ((), ())),
         )
 
     def _dedup_beats(self):
@@ -981,10 +1088,14 @@ class GPIFBuilder:
         lines.append('  <Properties>')
         lines.append('    <Property name="PrimaryPickupVolume"><Float>0.500000</Float></Property>')
         lines.append('    <Property name="PrimaryPickupTone"><Float>0.500000</Float></Property>')
+        props, elements = obj.get("effects", ((), ()))
+        lines.extend(f"    {prop}" for prop in props)
         if "pick_stroke" in obj:
             lines.append(f'    <Property name="PickStroke"><Direction>{obj["pick_stroke"]}</Direction></Property>')
         lines.append('  </Properties>')
         lines.append(f'  <Dynamic>{obj["dynamic"]}</Dynamic>')
+
+        lines.extend(f"  {element}" for element in elements)
 
         if "grace" in obj:
             lines.append(f'  <GraceNotes>{obj["grace"]}</GraceNotes>')
@@ -1084,7 +1195,8 @@ class GPIFBuilder:
         parts.append(f'<ShortName><![CDATA[{"drm." if is_drums else "s.guit."}]]></ShortName>')
         parts.append(f'<Color>{inst_type["color"]}</Color>')
         parts.append('<SystemsDefautLayout>3</SystemsDefautLayout>')
-        parts.append('<SystemsLayout>2</SystemsLayout>')
+        layout = "2" if is_drums else _systems_layout(track_data.get("measures", []))
+        parts.append(f'<SystemsLayout>{layout}</SystemsLayout>')
         parts.append('<PalmMute>0</PalmMute>')
         parts.append('<PlayingStyle>Default</PlayingStyle>')
         if not is_drums:

@@ -1,4 +1,7 @@
-## v1.2.5
+## v1.2.6
 
-- Restored Songsterr video timing lookups for Guitar Pro and feedpak exports. The app now uses the token for the selected song revision and refreshes it once if it expires.
-- When Songsterr has no timing data, the app identifies the affected song and revision instead of crashing.
+- Guitar Pro exports now preserve tapping, slapping, popping, trills, slight and wide vibrato for both the left hand and tremolo bar, natural and pinch harmonics, palm muting, wah, pick scrapes, brushes, arpeggios, rasgueado and golpe.
+- Repeated notes keep their individual pick directions. Muted strings retain their X markings even when the chord has let ring enabled.
+- Dense passages with a grace slide from the same fret get extra space in Guitar Pro 8. This separates the overlapping notes in bar 5 of Little Guitars without changing playback timing.
+
+Thanks to the reporter of [issue #11](https://github.com/teaqu/guitar-pro-youtube-sync/issues/11) for the examples. We verified the opening arpeggios in the available Concierto de Aranjuez revision and tested both directions separately. The historical revision linked in the report was unavailable for automated verification.
