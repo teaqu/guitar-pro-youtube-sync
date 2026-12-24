@@ -19,32 +19,9 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Unit tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
-    if: github.event_name != 'schedule'
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
-        python-version: ['3.12', '3.14']
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Install dependencies
-        run: pip install -r requirements.txt -r tests/requirements-test.txt
-
-      - name: Run unit tests
-        run: pytest -m "not integration and not slow" -v
-
+  # Reuse each hosted runner for both test suites and packaging. A separate
+  # macOS allocation per step can exhaust the runner queue before tests start.
   build:
-    needs: test
     if: github.event_name != 'schedule'
     timeout-minutes: 30
     strategy:
@@ -55,7 +32,7 @@ jobs:
             artifact_name: guitar-pro-sync-linux-x86_64
             ffmpeg_ext: ""
             sep: ":"
-          - os: macos-latest
+          - os: macos-15
             artifact_name: guitar-pro-sync-macos-arm64
             ffmpeg_ext: ""
             sep: ":"
@@ -73,13 +50,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: Unit tests (Python 3.14)
+        run: |
+          python -m pip install -r requirements.txt -r tests/requirements-test.txt
+          python -m pytest -m "not integration and not slow" -v
+
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Install Python dependencies
-        run: pip install --upgrade pyinstaller -r requirements.txt
+      - name: Unit tests (Python 3.12)
+        run: |
+          python -m pip install -r requirements.txt -r tests/requirements-test.txt
+          python -m pytest -m "not integration and not slow" -v
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pyinstaller
 
       - name: Set up Deno for YouTube JavaScript challenges
         uses: denoland/setup-deno@v2
@@ -127,7 +119,7 @@ jobs:
       - name: Build with PyInstaller
         shell: bash
         run: |
-          pyinstaller \
+          python -m PyInstaller \
             --onefile \
             --name "${{ matrix.artifact_name }}" \
             --add-data "assets${{ matrix.sep }}assets" \
